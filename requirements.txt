@@ -1,0 +1,15 @@
+flet
+sqlalchemy>=2.0
+mysql-connector-python
+pydantic
+bcrypt
+qrcode[pil]
+pillow
+opencv-python
+pyzbar
+reportlab
+fastapi
+uvicorn
+jinja2
+pyinstaller
+pytest

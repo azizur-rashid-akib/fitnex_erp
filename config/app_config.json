@@ -1,0 +1,18 @@
+{
+  "DB_MODE": "sqlite",
+  "MYSQL_CONFIG": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "",
+    "database": "fitnex_erp"
+  },
+  "SQLITE_PATH": "fitnex_local.db",
+  "BRANDING": {
+    "gym_name": "Fitnex Gym",
+    "gym_address": "",
+    "gym_phone": "",
+    "logo_path": ""
+  },
+  "PORTAL_PORT": 8080
+}
