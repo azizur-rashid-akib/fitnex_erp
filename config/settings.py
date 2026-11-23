@@ -23,6 +23,7 @@ class Settings:
     SQLITE_PATH: str
     BRANDING: dict[str, str]
     PORTAL_PORT: int
+    PACKAGE_PRICES: dict[int, float]
 
     DEFAULTS: ClassVar[dict[str, Any]] = {
         "DB_MODE": "sqlite",
@@ -41,6 +42,7 @@ class Settings:
             "logo_path": "",
         },
         "PORTAL_PORT": 8080,
+        "PACKAGE_PRICES": {1: 29.99, 3: 79.99, 6: 139.99, 12: 239.99},
     }
 
     def __init__(self, config_path: Path | None = None) -> None:
@@ -78,7 +80,7 @@ class Settings:
                 if not isinstance(loaded, dict):
                     raise ValueError("Configuration root must be a JSON object")
 
-                for key in ("MYSQL_CONFIG", "BRANDING"):
+                for key in ("MYSQL_CONFIG", "BRANDING", "PACKAGE_PRICES"):
                     if isinstance(loaded.get(key), dict):
                         data[key].update(loaded[key])
                 for key in ("DB_MODE", "SQLITE_PATH", "PORTAL_PORT"):
@@ -103,6 +105,7 @@ class Settings:
         self.SQLITE_PATH = str(data["SQLITE_PATH"])
         self.BRANDING = dict(data["BRANDING"])
         self.PORTAL_PORT = portal_port
+        self.PACKAGE_PRICES = {int(months): float(price) for months, price in data["PACKAGE_PRICES"].items()}
         return self.as_dict()
 
     def save(self) -> None:
@@ -119,6 +122,7 @@ class Settings:
             "SQLITE_PATH": self.SQLITE_PATH,
             "BRANDING": dict(self.BRANDING),
             "PORTAL_PORT": self.PORTAL_PORT,
+            "PACKAGE_PRICES": dict(self.PACKAGE_PRICES),
         }
 
     @property

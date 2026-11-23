@@ -14,5 +14,11 @@
     "gym_phone": "",
     "logo_path": ""
   },
-  "PORTAL_PORT": 8080
+  "PORTAL_PORT": 8080,
+  "PACKAGE_PRICES": {
+    "1": 2200.0,
+    "3": 6000.0,
+    "6": 11000.0,
+    "12": 20000.0
+  }
 }

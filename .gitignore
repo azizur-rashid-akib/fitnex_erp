@@ -1,0 +1,41 @@
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+.coverage
+
+# Local databases and backups
+*.db
+*.sqlite*
+fitnex_local.db
+backups/*
+!backups/.gitkeep
+
+# Hardware license keys and secrets
+config/license.key
+.env
+.env.*
+
+# Generated runtime files
+assets/pdfs/*
+assets/qr_codes/*
+assets/photos/*
+!assets/pdfs/.gitkeep
+!assets/qr_codes/.gitkeep
+!assets/photos/.gitkeep
+
+# PyInstaller build outputs
+build/
+dist/
+*.exe
+*.manifest
+*.log
+
+# IDE and OS junk
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
