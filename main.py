@@ -18,7 +18,9 @@ def main(page: ft.Page) -> None:
     page.title = "Fitnex ERP"
     page.bgcolor = BACKGROUND
     page.theme_mode = ft.ThemeMode.DARK
-    page.dark_theme = fitnex_theme()
+    theme = fitnex_theme()
+    page.theme = theme
+    page.dark_theme = theme
     page.padding = 0
     page.window.width = 1360
     page.window.height = 820

@@ -14,7 +14,18 @@ from database.db_manager import DatabaseManager
 from database.orm_models import MemberORM, UserORM
 from models.person import Manager, Member, Owner, Person, Trainer
 from services.audit_logger import AuditLogger
-from ui.theme import ACCENT, BACKGROUND, BORDER, ERROR, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY
+from ui.theme import (
+    ACCENT,
+    BACKGROUND,
+    BORDER,
+    CANVAS,
+    ERROR,
+    SUCCESS,
+    SURFACE,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    action_button,
+)
 
 
 class LoginView:
@@ -32,10 +43,39 @@ class LoginView:
         logo_path = Path(str(branding.get("logo_path", "")))
         message = ft.Text("", color=ERROR)
 
-        username = ft.TextField(label="Username", prefix_icon=ft.Icons.PERSON, border_color=BORDER)
-        password = ft.TextField(label="Password", password=True, can_reveal_password=True, prefix_icon=ft.Icons.LOCK, border_color=BORDER)
-        member_code = ft.TextField(label="Member Code", prefix_icon=ft.Icons.BADGE, border_color=BORDER)
-        pin = ft.TextField(label="4-digit PIN", password=True, can_reveal_password=True, prefix_icon=ft.Icons.PIN, border_color=BORDER, max_length=4)
+        username = ft.TextField(
+            label="Username",
+            prefix_icon=ft.Icons.PERSON,
+            bgcolor=CANVAS,
+            color=TEXT_PRIMARY,
+            border=ft.OutlineInputBorder(side=ft.BorderSide(color=BORDER)),
+        )
+        password = ft.TextField(
+            label="Password",
+            password=True,
+            can_reveal_password=True,
+            prefix_icon=ft.Icons.LOCK,
+            bgcolor=CANVAS,
+            color=TEXT_PRIMARY,
+            border=ft.OutlineInputBorder(side=ft.BorderSide(color=BORDER)),
+        )
+        member_code = ft.TextField(
+            label="Member Code",
+            prefix_icon=ft.Icons.BADGE,
+            bgcolor=CANVAS,
+            color=TEXT_PRIMARY,
+            border=ft.OutlineInputBorder(side=ft.BorderSide(color=BORDER)),
+        )
+        pin = ft.TextField(
+            label="4-digit PIN",
+            password=True,
+            can_reveal_password=True,
+            prefix_icon=ft.Icons.PIN,
+            bgcolor=CANVAS,
+            color=TEXT_PRIMARY,
+            border=ft.OutlineInputBorder(side=ft.BorderSide(color=BORDER)),
+            max_length=4,
+        )
 
         def staff_login(_: ft.ControlEvent) -> None:
             try:
@@ -49,6 +89,8 @@ class LoginView:
                         "Trainer": lambda: Trainer(user.id, user.full_name),
                         "Manager": lambda: Manager(user.id, user.full_name, secret_pin_hash=user.secret_pin_hash),
                     }
+                    if user.role not in role_map:
+                        raise PermissionError(f"Unsupported role: {user.role}")
                     person = role_map[user.role]()
                     AuditLogger(self.db).log_action(user.id, "LOGIN", "Staff Session", f"{user.username} logged in")
                 self.on_authenticated(person)
@@ -78,22 +120,44 @@ class LoginView:
                 message.color = ERROR
                 self.page.update()
 
+        password.on_submit = staff_login
+        pin.on_submit = member_login
+
         branding_control: ft.Control = ft.Icon(ft.Icons.FITNESS_CENTER, size=54, color=ACCENT)
         if logo_path.is_file():
             branding_control = ft.Image(src=str(logo_path), width=80, height=80, fit=ft.BoxFit.CONTAIN)
 
         staff_tab = ft.Container(
-            padding=20,
-            content=ft.Column([username, password, ft.Button("Sign In", icon=ft.Icons.LOGIN, bgcolor=ACCENT, color=BACKGROUND, on_click=staff_login)], spacing=12),
+            padding=16,
+            content=ft.Column([
+                username,
+                password,
+                action_button("Sign In", icon=ft.Icons.LOGIN, bgcolor=ACCENT, on_click=staff_login),
+            ], spacing=12),
         )
         member_tab = ft.Container(
-            padding=20,
-            content=ft.Column([member_code, pin, ft.Button("Open Member Portal", icon=ft.Icons.QR_CODE, bgcolor=SUCCESS, color=BACKGROUND, on_click=member_login)], spacing=12),
+            padding=16,
+            content=ft.Column([
+                member_code,
+                pin,
+                action_button("Open Member Portal", icon=ft.Icons.QR_CODE, bgcolor=SUCCESS, on_click=member_login),
+            ], spacing=12),
         )
+
+        def clear_message(_: ft.ControlEvent) -> None:
+            if message.value:
+                message.value = ""
+                self.page.update()
 
         tabs = ft.Tabs(
             selected_index=0,
-            tabs=[ft.Tab(text="Staff Login", content=staff_tab), ft.Tab(text="Member Portal", content=member_tab)],
+            length=2,
+            expand=True,
+            on_change=clear_message,
+            content=ft.Column([
+                ft.TabBar(tabs=[ft.Tab(label="Staff Login"), ft.Tab(label="Member Portal")]),
+                ft.TabBarView(expand=True, controls=[staff_tab, member_tab]),
+            ], expand=True),
         )
 
         return ft.Container(
@@ -101,14 +165,33 @@ class LoginView:
             bgcolor=BACKGROUND,
             alignment=ft.Alignment(0, 0),
             content=ft.Container(
-                width=760,
+                width=780,
+                height=440,
                 bgcolor=SURFACE,
                 border=ft.Border.all(1, BORDER),
                 border_radius=20,
                 clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
                 content=ft.Row([
-                    ft.Container(expand=True, bgcolor="#111827", padding=30, content=ft.Column([branding_control, ft.Text(gym_name, size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), ft.Text("Offline-first gym management", color=TEXT_MUTED)], horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER)),
-                    ft.Container(expand=True, padding=20, content=ft.Column([ft.Text("Welcome Back", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), tabs, message], spacing=12)),
-                ], spacing=0),
+                    ft.Container(
+                        expand=True,
+                        bgcolor=CANVAS,
+                        padding=30,
+                        content=ft.Column(
+                            [
+                                branding_control,
+                                ft.Text(gym_name, size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY, text_align=ft.TextAlign.CENTER),
+                                ft.Text("Offline-first gym management", color=TEXT_MUTED, text_align=ft.TextAlign.CENTER),
+                            ],
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                            spacing=10,
+                        ),
+                    ),
+                    ft.Container(
+                        expand=True,
+                        padding=24,
+                        content=ft.Column([ft.Text("Welcome Back", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), tabs, message], spacing=12, expand=True),
+                    ),
+                ], spacing=0, expand=True),
             ),
         )

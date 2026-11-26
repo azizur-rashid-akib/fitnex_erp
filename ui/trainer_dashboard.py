@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 
 import flet as ft
@@ -14,7 +14,19 @@ from database.orm_models import FitnessRecordORM, MemberORM
 from models.member_service import MemberService
 from models.person import Trainer
 from services.pdf_engine import WorkoutDietPDF
-from ui.theme import ACCENT, BORDER, ERROR, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING
+from ui.theme import (
+    ACCENT,
+    BORDER,
+    CANVAS,
+    ERROR,
+    SUCCESS,
+    SURFACE,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    WARNING,
+    action_button,
+    show_snackbar,
+)
 
 
 class TrainerDashboard:
@@ -48,12 +60,13 @@ class TrainerDashboard:
         self.db = DatabaseManager()
         self.selected_member_id: int | None = None
 
-    def build(self) -> ft.Control:
-        search = ft.TextField(label="Search assigned members", expand=True, prefix_icon=ft.Icons.SEARCH)
+    def build(self, initial_tab: int = 0) -> ft.Control:
+        default_tab = max(0, min(1, initial_tab))
+        search = ft.TextField(label="Search assigned members", prefix_icon=ft.Icons.SEARCH, bgcolor=CANVAS, color=TEXT_PRIMARY)
         member_list = ft.Column(expand=True, scroll=ft.ScrollMode.ADAPTIVE, spacing=6)
         detail = ft.Column(expand=True, spacing=10)
 
-        def load_detail(member_id: int) -> None:
+        def load_detail(member_id: int, tab_index: int = default_tab, update_ui: bool = True) -> None:
             self.selected_member_id = member_id
             with self.db.get_session() as session:
                 member = session.get(MemberORM, member_id)
@@ -62,11 +75,11 @@ class TrainerDashboard:
                 return
 
             latest = records[0] if records else None
-            weight = ft.TextField(label="Weight (kg)", value=str(latest.weight_kg if latest else "70"), keyboard_type=ft.KeyboardType.NUMBER)
-            height = ft.TextField(label="Height (cm)", value=str(latest.height_cm if latest else "170"), keyboard_type=ft.KeyboardType.NUMBER)
-            chest = ft.TextField(label="Chest (in)", value=str(latest.chest_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER)
-            waist = ft.TextField(label="Waist (in)", value=str(latest.waist_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER)
-            arms = ft.TextField(label="Arms (in)", value=str(latest.arms_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER)
+            weight = ft.TextField(label="Weight (kg)", value=str(latest.weight_kg if latest else "70"), keyboard_type=ft.KeyboardType.NUMBER, bgcolor=CANVAS, color=TEXT_PRIMARY, expand=True)
+            height = ft.TextField(label="Height (cm)", value=str(latest.height_cm if latest else "170"), keyboard_type=ft.KeyboardType.NUMBER, bgcolor=CANVAS, color=TEXT_PRIMARY, expand=True)
+            chest = ft.TextField(label="Chest (in)", value=str(latest.chest_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER, bgcolor=CANVAS, color=TEXT_PRIMARY, expand=True)
+            waist = ft.TextField(label="Waist (in)", value=str(latest.waist_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER, bgcolor=CANVAS, color=TEXT_PRIMARY, expand=True)
+            arms = ft.TextField(label="Arms (in)", value=str(latest.arms_in or "") if latest else "", keyboard_type=ft.KeyboardType.NUMBER, bgcolor=CANVAS, color=TEXT_PRIMARY, expand=True)
             bmi_text = ft.Text("BMI: -", size=18, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)
 
             def bmi_category(bmi: Decimal) -> tuple[str, str]:
@@ -78,37 +91,67 @@ class TrainerDashboard:
                     return "Overweight", WARNING
                 return "Obese", ERROR
 
-            def update_bmi(_: ft.ControlEvent | None = None) -> None:
+            def update_bmi(_: ft.ControlEvent | None = None, push_update: bool = True) -> None:
                 try:
                     bmi = MemberService.calculate_bmi(weight.value or "0", height.value or "0")
                     category, color = bmi_category(bmi)
-                    bmi_text.value = f"BMI: {bmi:.2f} — {category}"; bmi_text.color = color
+                    bmi_text.value = f"BMI: {bmi:.2f} — {category}"
+                    bmi_text.color = color
                 except Exception:
-                    bmi_text.value = "BMI: Invalid values"; bmi_text.color = ERROR
-                self.page.update()
+                    bmi_text.value = "BMI: Invalid values"
+                    bmi_text.color = ERROR
+                if push_update:
+                    self.page.update()
 
-            weight.on_change = update_bmi
-            height.on_change = update_bmi
-            update_bmi()
+            weight.on_change = lambda e: update_bmi(e, push_update=True)
+            height.on_change = lambda e: update_bmi(e, push_update=True)
+            update_bmi(push_update=False)
 
-            history = ft.DataTable(columns=[ft.DataColumn(ft.Text("Date")), ft.DataColumn(ft.Text("Weight")), ft.DataColumn(ft.Text("Height")), ft.DataColumn(ft.Text("BMI"))], rows=[ft.DataRow(cells=[ft.DataCell(ft.Text(record.recorded_at.strftime("%Y-%m-%d"))), ft.DataCell(ft.Text(str(record.weight_kg))), ft.DataCell(ft.Text(str(record.height_cm))), ft.DataCell(ft.Text(str(record.bmi)))]) for record in records])
+            history = ft.DataTable(
+                columns=[ft.DataColumn(ft.Text("Date")), ft.DataColumn(ft.Text("Weight")), ft.DataColumn(ft.Text("Height")), ft.DataColumn(ft.Text("BMI"))],
+                rows=[
+                    ft.DataRow(cells=[
+                        ft.DataCell(ft.Text(record.recorded_at.strftime("%Y-%m-%d"), color=TEXT_PRIMARY)),
+                        ft.DataCell(ft.Text(str(record.weight_kg), color=TEXT_PRIMARY)),
+                        ft.DataCell(ft.Text(str(record.height_cm), color=TEXT_PRIMARY)),
+                        ft.DataCell(ft.Text(str(record.bmi), color=TEXT_PRIMARY)),
+                    ])
+                    for record in records
+                ],
+            )
 
-            save_message = ft.Text("", color=TEXT_MUTED)
+            metrics_message = ft.Text("", color=TEXT_MUTED)
+            plan_message = ft.Text("", color=TEXT_MUTED)
 
             def save_metrics(_: ft.ControlEvent) -> None:
                 try:
                     bmi = MemberService.calculate_bmi(weight.value or "0", height.value or "0")
                     with self.db.get_session() as session:
-                        session.add(FitnessRecordORM(member_id=member_id, trainer_id=self.trainer.id, weight_kg=Decimal(weight.value or "0"), height_cm=Decimal(height.value or "0"), bmi=bmi, chest_in=Decimal(chest.value) if chest.value else None, waist_in=Decimal(waist.value) if waist.value else None, arms_in=Decimal(arms.value) if arms.value else None, workout_plan=latest.workout_plan if latest else "", diet_chart=latest.diet_chart if latest else "", recorded_at=datetime.now()))
-                    save_message.value = "Body metrics saved"; save_message.color = SUCCESS
-                    load_detail(member_id)
+                        session.add(
+                            FitnessRecordORM(
+                                member_id=member_id,
+                                trainer_id=self.trainer.id,
+                                weight_kg=Decimal(weight.value or "0"),
+                                height_cm=Decimal(height.value or "0"),
+                                bmi=bmi,
+                                chest_in=Decimal(chest.value) if chest.value else None,
+                                waist_in=Decimal(waist.value) if waist.value else None,
+                                arms_in=Decimal(arms.value) if arms.value else None,
+                                workout_plan=latest.workout_plan if latest else "",
+                                diet_chart=latest.diet_chart if latest else "",
+                                recorded_at=datetime.now(),
+                            )
+                        )
+                    load_detail(member_id, tab_index=0, update_ui=False)
+                    show_snackbar(self.page, "Body metrics saved", "success")
                     self.page.update()
                 except Exception as exc:
-                    save_message.value = str(exc); save_message.color = ERROR
+                    metrics_message.value = str(exc)
+                    metrics_message.color = ERROR
                     self.page.update()
 
-            workout_text = ft.TextField(label="Workout Routine", value=latest.workout_plan if latest else "", multiline=True, min_lines=8, expand=True)
-            diet_text = ft.TextField(label="Bangladeshi Diet Chart", value=latest.diet_chart if latest else "", multiline=True, min_lines=8, expand=True)
+            workout_text = ft.TextField(label="Workout Routine", value=latest.workout_plan if latest else "", multiline=True, min_lines=8, expand=True, bgcolor=CANVAS, color=TEXT_PRIMARY)
+            diet_text = ft.TextField(label="Bangladeshi Diet Chart", value=latest.diet_chart if latest else "", multiline=True, min_lines=8, expand=True, bgcolor=CANVAS, color=TEXT_PRIMARY)
             template = ft.Dropdown(label="Ready-made Template", options=[ft.dropdown.Option(name) for name in self.TEMPLATES])
 
             def choose_template(_: ft.ControlEvent) -> None:
@@ -117,7 +160,7 @@ class TrainerDashboard:
                     workout_text.value, diet_text.value = self.TEMPLATES[selected]
                     self.page.update()
 
-            template.on_change = choose_template
+            template.on_select = choose_template
 
             def save_plan(_: ft.ControlEvent) -> None:
                 try:
@@ -125,49 +168,152 @@ class TrainerDashboard:
                     height_value = Decimal(height.value or "170")
                     bmi = MemberService.calculate_bmi(weight_value, height_value)
                     with self.db.get_session() as session:
-                        session.add(FitnessRecordORM(member_id=member_id, trainer_id=self.trainer.id, weight_kg=weight_value, height_cm=height_value, bmi=bmi, chest_in=Decimal(chest.value) if chest.value else None, waist_in=Decimal(waist.value) if waist.value else None, arms_in=Decimal(arms.value) if arms.value else None, workout_plan=workout_text.value or "", diet_chart=diet_text.value or "", recorded_at=datetime.now()))
-                    save_message.value = "Workout and diet plan saved"; save_message.color = SUCCESS
+                        session.add(
+                            FitnessRecordORM(
+                                member_id=member_id,
+                                trainer_id=self.trainer.id,
+                                weight_kg=weight_value,
+                                height_cm=height_value,
+                                bmi=bmi,
+                                chest_in=Decimal(chest.value) if chest.value else None,
+                                waist_in=Decimal(waist.value) if waist.value else None,
+                                arms_in=Decimal(arms.value) if arms.value else None,
+                                workout_plan=workout_text.value or "",
+                                diet_chart=diet_text.value or "",
+                                recorded_at=datetime.now(),
+                            )
+                        )
+                    load_detail(member_id, tab_index=1, update_ui=False)
+                    show_snackbar(self.page, "Workout and diet plan saved", "success")
                     self.page.update()
                 except Exception as exc:
-                    save_message.value = str(exc); save_message.color = ERROR
+                    plan_message.value = str(exc)
+                    plan_message.color = ERROR
                     self.page.update()
 
             def export_plan(_: ft.ControlEvent) -> None:
-                output = self.settings.ASSETS_DIR / "pdfs" / f"{member.member_code}_workout_diet.pdf"
-                WorkoutDietPDF(self.settings).generate({"member_name": member.full_name, "trainer_name": self.trainer.full_name, "plan_name": template.value or "Custom Plan", "workout": dict(day_line.split(": ", 1) for day_line in (workout_text.value or "").split("\n") if ": " in day_line), "diet": dict(diet_line.split(": ", 1) for diet_line in (diet_text.value or "").split("\n") if ": " in diet_line)}, output)
-                save_message.value = f"PDF exported: {output.name}"; save_message.color = SUCCESS
+                try:
+                    output = self.settings.ASSETS_DIR / "pdfs" / f"{member.member_code}_workout_diet.pdf"
+                    WorkoutDietPDF(self.settings).generate(
+                        {
+                            "member_name": member.full_name,
+                            "trainer_name": self.trainer.full_name,
+                            "plan_name": template.value or "Custom Plan",
+                            "workout": dict(day_line.split(": ", 1) for day_line in (workout_text.value or "").split("\n") if ": " in day_line),
+                            "diet": dict(diet_line.split(": ", 1) for diet_line in (diet_text.value or "").split("\n") if ": " in diet_line),
+                        },
+                        output,
+                    )
+                    plan_message.value = f"PDF exported: {output.name}"
+                    plan_message.color = SUCCESS
+                    show_snackbar(self.page, f"PDF exported: {output.name}", "success")
+                except Exception as exc:
+                    plan_message.value = str(exc)
+                    plan_message.color = ERROR
                 self.page.update()
 
-            tabs = ft.Tabs(expand=True, selected_index=0, tabs=[
-                ft.Tab(text="Monthly Body Metrics & BMI", content=ft.Container(padding=12, content=ft.Column([
-                    ft.Row([weight, height, chest, waist, arms], spacing=8), bmi_text,
-                    ft.ElevatedButton("Save Body Metrics", icon=ft.Icons.SAVE, bgcolor=ACCENT, on_click=save_metrics), save_message,
-                    ft.Text("History", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), ft.Container(content=ft.Column([history], scroll=ft.ScrollMode.ADAPTIVE)),
-                ], spacing=10, scroll=ft.ScrollMode.ADAPTIVE))),
-                ft.Tab(text="Workout & Deshi Diet Builder", content=ft.Container(padding=12, content=ft.Column([
-                    template,
-                    ft.Row([workout_text, diet_text], expand=True, spacing=10),
-                    ft.Row([ft.ElevatedButton("Save Plan", icon=ft.Icons.SAVE, bgcolor=ACCENT, on_click=save_plan), ft.ElevatedButton("Export Routine & Diet PDF", icon=ft.Icons.PICTURE_AS_PDF, bgcolor=SUCCESS, on_click=export_plan)], spacing=8),
-                    save_message,
-                ], spacing=10, scroll=ft.ScrollMode.ADAPTIVE))),
-            ])
-            detail.controls = [ft.Text(member.full_name, size=24, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), tabs]
-            self.page.update()
+            tabs = ft.Tabs(
+                expand=True,
+                selected_index=tab_index,
+                length=2,
+                content=ft.Column([
+                    ft.TabBar(tabs=[
+                        ft.Tab(label="Monthly Body Metrics & BMI"),
+                        ft.Tab(label="Workout & Deshi Diet Builder"),
+                    ]),
+                    ft.TabBarView(expand=True, controls=[
+                        ft.Container(
+                            padding=12,
+                            content=ft.Column([
+                                ft.Row([weight, height, chest, waist, arms], spacing=8),
+                                bmi_text,
+                                action_button("Save Body Metrics", icon=ft.Icons.SAVE, bgcolor=ACCENT, on_click=save_metrics),
+                                metrics_message,
+                                ft.Text("History", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                ft.Container(
+                                    border=ft.Border.all(1, BORDER),
+                                    border_radius=10,
+                                    padding=6,
+                                    content=ft.Row([history], scroll=ft.ScrollMode.ADAPTIVE),
+                                ),
+                            ], spacing=10, scroll=ft.ScrollMode.ADAPTIVE),
+                        ),
+                        ft.Container(
+                            padding=12,
+                            content=ft.Column([
+                                template,
+                                ft.Row([workout_text, diet_text], expand=True, spacing=10),
+                                ft.Row([
+                                    action_button("Save Plan", icon=ft.Icons.SAVE, bgcolor=ACCENT, on_click=save_plan),
+                                    action_button("Export Routine & Diet PDF", icon=ft.Icons.PICTURE_AS_PDF, bgcolor=SUCCESS, on_click=export_plan),
+                                ], spacing=8),
+                                plan_message,
+                            ], spacing=10, scroll=ft.ScrollMode.ADAPTIVE),
+                        ),
+                    ]),
+                ], expand=True),
+            )
+            detail.controls = [ft.Text(f"{member.full_name} ({member.member_code})", size=24, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), tabs]
+            refresh_members(update_ui=False)
+            if update_ui:
+                self.page.update()
 
-        def refresh_members(_: ft.ControlEvent | None = None) -> None:
+        def refresh_members(_: ft.ControlEvent | None = None, update_ui: bool = True) -> list[MemberORM]:
             needle = (search.value or "").strip().lower()
             with self.db.get_session() as session:
                 members = list(session.scalars(select(MemberORM).where(MemberORM.assigned_trainer_id == self.trainer.id).order_by(MemberORM.full_name)))
             member_list.controls.clear()
+            visible_members: list[MemberORM] = []
             for member in members:
                 if needle and needle not in f"{member.full_name} {member.member_code} {member.phone}".lower():
                     continue
-                member_list.controls.append(ft.ListTile(title=ft.Text(member.full_name, color=TEXT_PRIMARY), subtitle=ft.Text(member.member_code, color=TEXT_MUTED), on_click=lambda _, member_id=member.id: load_detail(member_id)))
-            self.page.update()
+                visible_members.append(member)
+                member_list.controls.append(
+                    ft.ListTile(
+                        selected=member.id == self.selected_member_id,
+                        title=ft.Text(member.full_name, color=TEXT_PRIMARY, weight=ft.FontWeight.W_600),
+                        subtitle=ft.Text(member.member_code, color=TEXT_MUTED),
+                        on_click=lambda _, member_id=member.id: load_detail(member_id, tab_index=default_tab, update_ui=True),
+                    )
+                )
+            if not visible_members:
+                member_list.controls.append(ft.Container(padding=12, content=ft.Text("No matching members assigned.", color=TEXT_MUTED)))
+            if update_ui:
+                self.page.update()
+            return visible_members
 
-        search.on_change = refresh_members
-        refresh_members()
-        return ft.Row([ft.Container(width=280, bgcolor=SURFACE, border=ft.Border.all(1, BORDER), border_radius=12, padding=10, content=ft.Column([ft.Text("Assigned Members", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), search, member_list], spacing=8)), ft.Container(expand=True, content=detail)], expand=True, spacing=12)
+        search.on_change = lambda e: refresh_members(e, update_ui=True)
+        initial_members = refresh_members(update_ui=False)
+        if initial_members:
+            load_detail(initial_members[0].id, tab_index=default_tab, update_ui=False)
+        else:
+            detail.controls = [
+                ft.Container(
+                    expand=True,
+                    bgcolor=SURFACE,
+                    border=ft.Border.all(1, BORDER),
+                    border_radius=14,
+                    alignment=ft.Alignment(0, 0),
+                    padding=24,
+                    content=ft.Column([
+                        ft.Icon(ft.Icons.SUPERVISOR_ACCOUNT, size=48, color=ACCENT),
+                        ft.Text("No Assigned Members Yet", size=20, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                        ft.Text("Members assigned to you will appear in the sidebar.", color=TEXT_MUTED),
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8, tight=True),
+                )
+            ]
+
+        return ft.Row([
+            ft.Container(
+                width=280,
+                bgcolor=SURFACE,
+                border=ft.Border.all(1, BORDER),
+                border_radius=12,
+                padding=10,
+                content=ft.Column([ft.Text("Assigned Members", weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY), search, member_list], spacing=8, expand=True),
+            ),
+            ft.Container(expand=True, content=detail),
+        ], expand=True, spacing=12)
 
 
 __all__ = ["TrainerDashboard"]
